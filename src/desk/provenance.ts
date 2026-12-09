@@ -42,8 +42,10 @@ export function groupEvidence(report:LedgerReport, groupValue:string) {
   const matches=report.matches.filter(row=>selected.has(row.fixture)).map(match=>({
     fixture:match.fixture,phase:match.phase,recordedBy:match.device,serial:match.serial,
     checksum:match.fingerprint,score:match.score,
-    scoringEvents:match.events.filter(event=>event.action.kind==='goal').map(event=>({
+    scoringEvents:match.events.filter(event=>event.action.kind==='goal' && event.confirmation!=='pending').map(event=>({
       sequence:event.action.sequence,second:event.action.second,credited:event.awarded,score:event.score,
+      player:event.player ?? null,recordedJersey:event.action.kind==='goal'?event.action.actor:null,
+      resolution:event.resolution?.status ?? 'registered',
     })),
   }));
   return {group,source:report.fingerprint,rows,coverage,matches};

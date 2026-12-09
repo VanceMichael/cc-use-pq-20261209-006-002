@@ -70,6 +70,8 @@ interface GoalDetail {
   sequence:number;
   benefited:string;
   own:boolean;
+  player?:string | undefined;
+  confirmation?:string | undefined;
 }
 
 function collectGoals(report:LedgerReport,league:League,team:string):GoalDetail[] {
@@ -77,8 +79,10 @@ function collectGoals(report:LedgerReport,league:League,team:string):GoalDetail[
   return report.matches.filter(match=>fixtures.has(match.fixture) && match.phase==='finished')
     .flatMap(match=>match.events.flatMap(view=>{
       const action=view.action;
-      return action.kind==='goal' ? [{ fixture:match.fixture,score:view.score,second:action.second,
-        sequence:action.sequence,benefited:view.awarded!,own:action.own }] : [];
+      // 待确认进球不进入球队复查的已证实进球清单（比分中也未计）。
+      return action.kind==='goal' && view.confirmation!=='pending' ? [{ fixture:match.fixture,score:view.score,second:action.second,
+        sequence:action.sequence,benefited:view.awarded!,own:action.own,player:view.player,
+        confirmation:view.confirmation ?? 'confirmed' }] : [];
     }));
 }
 
@@ -161,14 +165,19 @@ export function benchEvidence(report:LedgerReport,idValue:string) {
       }
       const exchanges=match.events.flatMap(view=>{
         const event=view.action;
-        if (view.team!==id || event.kind!=='substitute') {
+        if (view.team!==id || event.kind!=='substitute' || view.confirmation==='pending' ||
+            !view.outgoing || !view.incoming) {
           return [];
         }
         return [{ phase:view.phase,sequence:event.sequence,second:event.second,out:view.outgoing,
-          into:view.incoming,score:view.score }];
+          into:view.incoming,outJersey:event.out,intoJersey:event.into,
+          resolution:view.resolution?.status ?? 'registered',score:view.score }];
       });
+      const pendingExchanges=match.pending.filter(item=>item.kind==='substitute').map(item=>({
+        sequence:item.sequence,second:item.second,action:item.action,reason:item.reason,
+        resolution:item.resolution }));
       return [{ fixture:match.fixture,phase:match.phase,packet:match.fingerprint,remainingOnPitch:selection.active,
-        dismissed:selection.released,exchanges }];
+        dismissed:selection.released,exchanges,pendingExchanges }];
     }),
   };
 }

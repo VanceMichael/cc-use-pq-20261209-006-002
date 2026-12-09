@@ -4,7 +4,7 @@
 
 ## 启动
 
-使用 Node.js 22.15 或较新 22.x，安装锁定依赖后执行 `npm test`，或者执行 `npm run build && npm run acceptance`。验收会生成本地比赛文件，演示坏包隔离、比赛归档、成绩复查以及查询换人。程序是离线命令行工具。
+使用 Node.js 22.15 或较新 22.x，安装锁定依赖后执行 `npm test`，或者执行 `npm run build && npm run acceptance`。验收会生成本地比赛文件，演示坏包隔离、比赛归档、成绩复查以及查询换人。号码更正专题可执行 `npm run build && npm run acceptance:numbers`，演示换号时间线、待确认动作与多设备同一进球去重。程序是离线命令行工具。
 
 ## 日常工作
 
@@ -15,11 +15,17 @@
 - `npm start -- group ARCHIVE GROUP` 查询小组积分、比赛状态和比分来源。已完赛按胜三分、平一分、负零分排列，依次比较积分、净胜球、进球。相同数值按球队编号稳定展示。`qualify ARCHIVE GROUP SLOTS` 只在排定比赛均结束时给出确定晋级人选，晋级边界同分时列出待决队。
 - `npm start -- timeline ARCHIVE MATCH FIRST LAST` 按包含起止序号的范围回看，`score-at ARCHIVE MATCH SECOND` 查询某秒内行动结束后的比分。相同时钟秒按事件顺序记录。
 - `npm start -- players ARCHIVE MATCH` 查看换人和红黄牌影响下的个人在场时间，`bench ARCHIVE TEAM` 查看换人出处，`discipline ARCHIVE [GROUP]` 汇总已完赛的处罚，`lead ARCHIVE MATCH` 查询领先时间，`team ARCHIVE TEAM` 查询积分证据和赛程。
+- `npm start -- numbers ARCHIVE MATCH` 输出号码复核板：原始登记、批准的号码更正、逐动作的“记录号码 → 当时实际队员/号码”解析与待确认清单；`pending ARCHIVE [MATCH]` 汇总使用时点无法证实的动作。`numbers` 也可写作 `jerseys`、`corrections`、`changes`、`renumber`。
+- `npm start -- reconcile SCHEDULE BUNDLE [BUNDLE...]` 对同一场多台登记设备的来件做事后对账：各来源按同一套时间线解析身份，同一物理进球被多台设备重复记录时只计一次，边界无法排序的动作进入待确认。别名 `merge`。
 - `npm start -- compare BEFORE-ARCHIVE AFTER-ARCHIVE` 比较同一参赛范围两次检查的名次、比分变化与原始来源。
 
 ## 资料契约
 
-赛程 JSON 的 `teams` 每项有 `id`、`group`、`name`、`sheet`。名单项包含运动员编号 `id`、球衣号 `jersey`、名字 `name`、资格标识 `eligible`。一场比赛有 `id`、`home`、`away`、独立登记号 `recorder`、半场时长 `half`、比赛时间上限 `maximum`、换人上限 `substitutions`、两队首发球衣号数组 `selections`。比赛组别取自球队。相同赛程中每两支队只安排一次交锋。
+赛程 JSON 的 `teams` 每项有 `id`、`group`、`name`、`sheet`。名单项包含运动员编号 `id`、球衣号 `jersey`、名字 `name`、资格标识 `eligible`。一场比赛有 `id`、`home`、`away`、独立登记号 `recorder`、可选的同场获准设备列表 `recorders`（缺省只有 `recorder`）、半场时长 `half`、比赛时间上限 `maximum`、换人上限 `substitutions`、两队首发球衣号数组 `selections`。比赛组别取自球队。相同赛程中每两支队只安排一次交锋。
+
+赛程资料可带可选的 `numberChanges` 数组（也接受 `jerseyChanges`、`corrections` 等别名，或挂在单场 `fixture.numberChanges` 下），每项是一份球队批准的球衣破损换号声明：`fixture`、`team`、`player`（名单中的运动员 `id`，更正只改号码不改身份）、`from`（必须等于该队员赛前登记的 `jersey`，破损旧号）、`to`（批准改用的号码，可能正是另一位队员登记并在边界交还的号码）、`second`（换号边界的比赛时钟秒）、可选 `sequence`（同秒时锚定规范动作序号）、`reason`、`id`。解析时校验引用、旧号锚点与冲突批准；同一队员互相矛盾的批准或同一边界把同一号码批给两人都会报错。没有更正的比赛完全走旧状态机与旧档案。
+
+号码按动作时点解析：边界前 `to` 归赛前登记队员，边界后归批准换号队员；边界后的 `from` 记录视为旧设备沿用批准前号码约定，仍归同一队员。动作秒与边界同秒且没有序号锚点时，若该号码在边界两侧可能对应两个人，该动作标记为 `pending` 待确认：保留原始记录，但不增加比分、不改变在场/罚下状态、不进入个人统计与纪律汇总。身份状态以运动员 `id` 为键，已罚下队员跨号码更正不会被当成新队员，其后续动作仍按非活跃处理。损坏声明只按时间边界解释记录，不重写边界前已证实事件的归属；同一进球在任何路径下只累计一次积分。`numbers` 板同时给出不可变的原始登记、批准声明与逐动作解析，供继续复核。
 
 单场编辑记录声明 `match`、`recorder`、`serial` 及按写入顺序排列的 `actions`。每项有 `kind`、`second` 和可选的 `sequence`。阶段动作为 `start`、`half`、`resume`、`finish`。开场在零时刻，休息采用停止的比赛时钟，进球按当前有效球员确认，乌龙计入对方；换入者必须有资格且未曾上场。已被红牌或同场两黄罚下的球员不能参与后续动作。具体字段可参考 `examples/sample.ts`。
 

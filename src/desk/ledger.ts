@@ -2,10 +2,16 @@ import { decodeMatch } from '../bundle/match.js';
 import { digest, MatchError } from '../bundle/wire.js';
 import { admission, parseLeague } from '../competition/register.js';
 import { play, type MatchView } from '../competition/play.js';
+import { parseNumberChanges } from '../competition/numbers.js';
 import { groupCoverage, standings } from '../competition/standings.js';
 
-export function audit(catalogue: unknown, packets: Buffer[]) {
+export function audit(catalogue: unknown, packets: Buffer[], externalChanges?: unknown) {
   const league = parseLeague(catalogue);
+  if (externalChanges !== undefined) {
+    // 允许把批准的号码更正单作为独立资料并入同一次复核；仍走同一套校验与冲突规则。
+    const extra = parseNumberChanges(externalChanges, league);
+    league.numberChanges = parseNumberChanges([...(league.numberChanges ?? []), ...extra], league);
+  }
   if (packets.length > league.fixtures.length * 2) {
     throw new MatchError('capacity','too many match bundle files for schedule');
   }

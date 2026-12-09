@@ -1,5 +1,6 @@
 import { int, key, MatchError, name } from '../bundle/wire.js';
 import { MAX_SECOND, type DecodedMatch } from '../bundle/match.js';
+import { parseNumberChanges, type JerseyChange } from './numbers.js';
 
 export interface Player {
   id: string;
@@ -20,6 +21,8 @@ export interface Fixture {
   home: string;
   away: string;
   recorder: string;
+  /** 同一场比赛获准交件的全部设备；缺省时只有 recorder 一台。 */
+  recorders?: string[];
   half: number;
   maximum: number;
   substitutions: number;
@@ -30,6 +33,8 @@ export interface League {
   title: string;
   teams: Team[];
   fixtures: Fixture[];
+  /** 赛程资料中登记的号码更正（球衣破损批准换号），按赛程解析校验。 */
+  numberChanges?: JerseyChange[];
 }
 
 export type RecordFields = Record<string,unknown>;
@@ -101,7 +106,11 @@ function fixture(value: unknown, registry: Map<string,Team>): Fixture {
   if (l.length !== r.length) {
     throw new MatchError('rules','teams must start with equal numbers');
   }
-  return { id:key(f.id,'fixture ID'),home,away,half,maximum,recorder:key(f.recorder,'recorder ID'),
+  const recorder = key(f.recorder,'recorder ID');
+  const recorders = [...new Set([recorder,
+    ...(f.recorders === undefined ? [] : list(f.recorders,'recorder list',1,8).map(value=>key(value,'recorder ID')))])];
+  unique(recorders,'registered recorder');
+  return { id:key(f.id,'fixture ID'),home,away,half,maximum,recorder,recorders,
     substitutions:int(f.substitutions,'available substitutions',0,12),selections:[l,r] };
 }
 
@@ -114,8 +123,12 @@ export function parseLeague(value: unknown): League {
   const fixtures = list(data.fixtures,'fixture',1,512).map(value=>fixture(value,table));
   unique(fixtures.map(f=>f.id),'fixture identifier');
   unique(fixtures.map(f=>[f.home,f.away].sort().join('/')),'two-team fixture pair');
-  return { title:name(data.title,'league title',140),teams:teams.sort((a,b)=>a.id.localeCompare(b.id)),
+  const league: League = { title:name(data.title,'league title',140),
+    teams:teams.sort((a,b)=>a.id.localeCompare(b.id)),
     fixtures:fixtures.sort((a,b)=>a.id.localeCompare(b.id)) };
+  // 号码更正属于另行准备的赛程资料；资料非法时按独立报错拒绝，绝不静默错认运动员。
+  league.numberChanges = parseNumberChanges(data, league);
+  return league;
 }
 
 export function roster(league: League, id: string): Team {
@@ -136,8 +149,14 @@ export function fixtureFor(league: League, id: string): Fixture {
 
 export function admission(league: League, packet: DecodedMatch): Fixture {
   const fixture = fixtureFor(league,packet.match);
-  if (fixture.recorder !== packet.recorder) {
+  const permitted = fixture.recorders ?? [fixture.recorder];
+  if (!permitted.includes(packet.recorder)) {
     throw new MatchError('rules',`device ${packet.recorder} cannot deliver ${packet.match}`);
   }
   return fixture;
+}
+
+/** 多设备复核时同样以赛程登记的设备许可为准。 */
+export function admitDevice(league: League, packet: DecodedMatch): Fixture {
+  return admission(league, packet);
 }

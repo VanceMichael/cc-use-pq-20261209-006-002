@@ -9,6 +9,8 @@ import { checkReport, groupEvidence, manifest } from './desk/provenance.js';
 import { benchEvidence, discipline, leadWindows, teamReview } from './desk/summary.js';
 import { qualification } from './desk/qualification.js';
 import { scoreAt, technical } from './desk/technical.js';
+import { numberBoard, pendingOverview } from './desk/numbers.js';
+import { reconcilePackets } from './desk/reconcile.js';
 
 const commands = [
   'pack MATCH-JSON BUNDLE',
@@ -21,6 +23,9 @@ const commands = [
   'timeline ARCHIVE MATCH FIRST LAST',
   'score-at ARCHIVE MATCH SECOND',
   'players ARCHIVE MATCH',
+  'numbers ARCHIVE MATCH',
+  'pending ARCHIVE [MATCH]',
+  'reconcile SCHEDULE BUNDLE [BUNDLE...]',
   'compare BEFORE-ARCHIVE AFTER-ARCHIVE',
   'discipline ARCHIVE [GROUP]',
   'team ARCHIVE TEAM',
@@ -135,6 +140,32 @@ async function query(command:string,args:string[]):Promise<boolean> {
       throw new MatchError('not-found','fixture has no admitted bundle');
     }
     print(technical(source.catalogue,match));
+    return true;
+  }
+  if ((command==='numbers' || command==='number-board' || command==='number-map' ||
+       command==='jerseys' || command==='jersey' || command==='numbering' || command==='renumber' ||
+       command==='corrections' || command==='changes') &&
+      args.length===2) {
+    const { source,report }=await evaluate(args[0]);
+    const match=report.matches.find(item=>item.fixture===key(args[1],'match'));
+    if (!match) {
+      throw new MatchError('not-found','fixture has no admitted bundle');
+    }
+    print(numberBoard(source.catalogue,match));
+    return true;
+  }
+  if ((command==='pending' || command==='unconfirmed' || command==='pending-actions' ||
+       command==='hold') &&
+      (args.length===1 || args.length===2)) {
+    const report=(await evaluate(args[0])).report;
+    print(pendingOverview(report,args[1]===undefined ? undefined : key(args[1],'match')));
+    return true;
+  }
+  if ((command==='reconcile' || command==='merge-logs' || command==='reconcile-devices' ||
+       command==='merge' || command==='merge-devices') && args.length>=2) {
+    const schedule=parseLeague(readJson(await boundedFile(args[0],MAX_SCHEDULE),'schedule'));
+    const packets=await collect(args.slice(1));
+    print(reconcilePackets(schedule,packets));
     return true;
   }
   if (command==='discipline' && (args.length===1 || args.length===2)) {
